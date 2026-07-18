@@ -1,0 +1,54 @@
+# QLoRA SFT — Llama 3.1 8B Instruct
+# Fits in ~10-12 GB VRAM at seq len 2048 (RTX 3060 12GB / 4070 / 5070).
+# Gated model: accept the license on its Hugging Face page and set HF_TOKEN in .env.
+
+model_name: meta-llama/Llama-3.1-8B-Instruct
+train_file: data/processed/train.jsonl
+val_file: data/processed/val.jsonl
+output_dir: runs/sft-llama31-8b
+
+seed: 42
+
+# Sequence length is the #1 VRAM knob. Drop to 1024 if you OOM; most support
+# Q&A pairs fit comfortably under 1024 tokens anyway.
+max_seq_length: 2048
+
+# Packing concatenates short examples into full-length sequences — 2-4x faster
+# on short-turn datasets. Disable if your examples already fill the context.
+packing: true
+
+lora:
+  # r=16 is the sweet spot for style/format transfer on 8B models.
+  # Go to 32-64 only if the task needs real capability shift (and expect
+  # more forgetting). alpha = 2*r is the usual convention.
+  r: 16
+  alpha: 32
+  dropout: 0.05
+  # All linear projections — attention + MLP. Targeting only q/v saves a little
+  # VRAM but consistently underperforms on behavior cloning.
+  target_modules: [q_proj, k_proj, v_proj, o_proj, gate_proj, up_proj, down_proj]
+
+training:
+  # 2-3 epochs for datasets under ~5k rows. Watch eval loss: if it turns upward
+  # while train loss keeps falling, you are overfitting — stop earlier.
+  num_train_epochs: 3
+  # Effective batch = per_device_train_batch_size * gradient_accumulation_steps = 16.
+  per_device_train_batch_size: 2
+  gradient_accumulation_steps: 8
+  # 2e-4 is standard for LoRA (adapters tolerate ~100x higher LR than full FT).
+  learning_rate: 2.0e-4
+  lr_scheduler_type: cosine
+  warmup_ratio: 0.03
+  weight_decay: 0.01
+  logging_steps: 10
+  eval_steps: 50
+  save_steps: 50
+  save_total_limit: 3
+  # bf16 needs Ampere or newer (RTX 30xx+). Set false to fall back to fp16.
+  bf16: true
+  # Trades ~20% speed for a large activation-memory saving. Keep on for 12 GB cards.
+  gradient_checkpointing: true
+  # Paged 8-bit AdamW keeps optimizer state off-GPU when memory spikes.
+  optim: paged_adamw_8bit
+  # Set to "wandb" or "tensorboard" if you want dashboards.
+  report_to: none

@@ -1,0 +1,39 @@
+# DPO on top of the QLoRA SFT adapter.
+# Run AFTER train_sft.py — DPO from the raw base model on a small preference
+# set usually degrades quality. Point sft_adapter at your SFT output.
+
+base_model: meta-llama/Llama-3.1-8B-Instruct
+sft_adapter: runs/sft-llama31-8b/final
+train_file: data/dpo_pairs.jsonl
+output_dir: runs/dpo-llama31-8b
+
+seed: 42
+
+# beta controls how far the policy may drift from the SFT reference.
+# 0.1 is the standard starting point; raise to 0.3-0.5 if outputs degenerate,
+# lower to 0.05 if the model barely changes.
+beta: 0.1
+
+max_length: 2048
+max_prompt_length: 1024
+
+training:
+  # One epoch is almost always enough for DPO — it overfits fast on small
+  # preference sets. Watch rewards/margins in the logs, not just loss.
+  num_train_epochs: 1
+  # DPO holds chosen + rejected + reference activations at once, so the
+  # per-device batch must be smaller than in SFT.
+  per_device_train_batch_size: 1
+  gradient_accumulation_steps: 16
+  # 10-40x lower LR than SFT. Preference tuning with LoRA at 2e-4 will
+  # lobotomize the model.
+  learning_rate: 5.0e-6
+  lr_scheduler_type: cosine
+  warmup_ratio: 0.1
+  logging_steps: 10
+  save_steps: 100
+  save_total_limit: 2
+  bf16: true
+  gradient_checkpointing: true
+  optim: paged_adamw_8bit
+  report_to: none
